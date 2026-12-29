@@ -24,7 +24,7 @@ Windows decides “connected, no internet” by actively probing a Microsoft end
 
 - **Disable Internet Probing.reg** — sets `EnableActiveProbing = 0` under `HKLM\SYSTEM\CurrentControlSet\Services\NlaSvc\Parameters\Internet`
 - **Enable Internet Probing.reg** — sets it back to `1` — functionally the Windows default, though stock Windows simply has no such value
-- **Restart Network Service.bat** — self-elevates via UAC (no prompt if already administrator), asks for confirmation, records which dependent services are running (including indirect dependents), stops `NlaSvc` with dependents (`/y`), verifies it really stopped before starting it again, and restarts those recorded dependents; every step is checked and failures are reported instead of hidden (cancelling UAC or the confirmation changes nothing)
+- **Restart Network Service.bat** — self-elevates via UAC (no prompt if already administrator; the first process waits for the elevated copy and exits with the same code), asks for confirmation, records which dependent services are running (including indirect dependents), stops `NlaSvc` with dependents (`/y`), verifies it really stopped before starting it again, and restarts those recorded dependents; if `NlaSvc` was already stopped it is simply started and the final message says so, and if starting it fails, starting the recorded dependents is still attempted and any that fail are named. Every step is checked and failures are reported instead of hidden (cancelling UAC or the confirmation changes nothing)
 - No reboot needed; the tray icon usually refreshes shortly after the restart, though that is not guaranteed
 
 ## Requirements
