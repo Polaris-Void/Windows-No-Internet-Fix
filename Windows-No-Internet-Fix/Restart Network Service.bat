@@ -1,61 +1,148 @@
 @echo off
-setlocal EnableExtensions EnableDelayedExpansion
+setlocal EnableExtensions DisableDelayedExpansion
 title Restart Network Location Awareness Service
 
-if "%~1"=="admin" goto :run
-echo [INFO] Requesting Administrator privileges...
-powershell -NoProfile -Command "try { Start-Process -FilePath '%~f0' -ArgumentList 'admin' -Verb RunAs -ErrorAction Stop } catch { exit 1 }"
-if !errorlevel! NEQ 0 (
-    echo [WARN] Administrator elevation was cancelled or failed. Nothing was changed.
-    pause
-)
-exit /b
-
-:run
+:: --- Privilege Check ---
+:: If this copy already runs as administrator, no UAC prompt is shown
+:: at all. Otherwise the script relaunches itself elevated; the path
+:: travels through an environment variable, never interpolated into
+:: the PowerShell command text, so an apostrophe (or "!", "%", "&")
+:: in the folder path cannot break or alter the command. The
+:: "elevated" argument marks the relaunched copy: if it still has no
+:: admin rights, it reports that instead of requesting UAC forever.
 net session >nul 2>&1
-if !errorlevel! NEQ 0 (
-    echo [ERROR] Administrator rights are required. Nothing was changed.
-    goto :FAIL
-)
+if not errorlevel 1 goto :ADMIN_OK
+if "%~1"=="elevated" goto :ELEVATION_FAILED
+if "%~1"=="admin" goto :ELEVATION_FAILED
+echo [INFO] Requesting Administrator privileges...
+set "POLARIS_SELF=%~f0"
+powershell -NoProfile -Command "try { Start-Process -FilePath $env:POLARIS_SELF -ArgumentList 'elevated' -Verb RunAs -ErrorAction Stop } catch { exit 1 }"
+if errorlevel 1 goto :ELEVATION_CANCELLED
+exit /b 0
 
-set "DEP_FILE=%TEMP%\NlaSvc-Dependents.txt"
+:ELEVATION_FAILED
+echo [ERROR] Administrator rights are required. Nothing was changed.
+pause
+exit /b 1
+
+:ELEVATION_CANCELLED
+echo [WARN] Administrator elevation was cancelled or failed. Nothing was changed.
+pause
+exit /b 1
+
+:ADMIN_OK
+setlocal EnableExtensions EnableDelayedExpansion
+
+:: --- Confirmation (before any service is touched) ---
+echo This restarts the Network Location Awareness service ^(NlaSvc^).
+echo Services that depend on it stop with it and are started again
+echo afterwards. Expect a brief network interruption.
+echo.
+choice /C YN /N /M "Restart NlaSvc now? [Y/N] "
+if !errorlevel! NEQ 1 (
+    echo [INFO] Cancelled. Nothing was changed.
+    timeout /t 5
+    exit /b 2
+)
+echo.
+
+:: Random temporary file name (not a fixed, predictable path).
+set "DEP_FILE=%TEMP%\NlaSvc-Dependents-%RANDOM%%RANDOM%.txt"
 echo [INFO] Recording running services that depend on NlaSvc...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$svc=Get-Service -Name NlaSvc -ErrorAction Stop; $deps=@($svc.DependentServices | Where-Object { $_.Status -eq 'Running' } | Select-Object -ExpandProperty Name); [System.IO.File]::WriteAllLines($env:DEP_FILE, [string[]]$deps); if ($deps.Count -gt 0) { Write-Host ('[INFO] Running dependents recorded: ' + ($deps -join ', ')) } else { Write-Host '[INFO] No running dependent services.' }"
+:: Records every running (or starting) dependent, including indirect
+:: ones (services depending on a dependent), in dependency order.
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; try { $root=Get-Service -Name NlaSvc; $seen=@{}; $list=New-Object System.Collections.Generic.List[string]; $queue=New-Object System.Collections.Queue; $queue.Enqueue($root); while ($queue.Count -gt 0) { $cur=$queue.Dequeue(); foreach ($dep in @($cur.DependentServices)) { if (-not $seen.ContainsKey($dep.Name)) { $seen[$dep.Name]=$true; if ($dep.Status -eq 'Running' -or $dep.Status -eq 'StartPending') { $list.Add($dep.Name) }; $queue.Enqueue($dep) } } }; [System.IO.File]::WriteAllLines($env:DEP_FILE, [string[]]$list); if ($list.Count -gt 0) { Write-Host ('[INFO] Running dependents recorded: ' + ($list -join ', ')) } else { Write-Host '[INFO] No running dependent services.' } } catch { Write-Host ('[ERROR] ' + $_.Exception.Message); exit 1 }"
 if !errorlevel! NEQ 0 (
     echo [ERROR] Could not record dependent services, so nothing was stopped.
     echo [ERROR] Restart NlaSvc manually from services.msc if needed.
     goto :FAIL
 )
 
+:: Was NlaSvc running at all? (0 = Running, 2 = Stopped, 3 = other)
+powershell -NoProfile -Command "$s=(Get-Service -Name NlaSvc -ErrorAction SilentlyContinue).Status; if ($s -eq 'Running') { exit 0 } elseif ($s -eq 'Stopped') { exit 2 } else { exit 3 }"
+set "WAS_EXIT=!errorlevel!"
+if "%WAS_EXIT%"=="2" (
+    echo [INFO] NlaSvc is already stopped; it will simply be started.
+    goto :START_SERVICE
+)
+if not "%WAS_EXIT%"=="0" echo [WARN] NlaSvc is in a transitional state; a stop will still be attempted and verified.
+
 echo [INFO] Stopping NlaSvc ^(dependent services stop with it^)...
 net stop NlaSvc /y
 set "STOP_EXIT=!errorlevel!"
-if not "%STOP_EXIT%"=="0" echo [WARN] net stop reported exit code %STOP_EXIT% ^(the service may already be stopped^).
+if not "%STOP_EXIT%"=="0" echo [WARN] net stop reported exit code %STOP_EXIT%; verifying the real state...
 
+:: The stop MUST be verified before starting again. Without this, a
+:: failed stop followed by "already started" would look like success
+:: even though no restart (and no settings reload) ever happened.
+set /a WAIT=0
+:WAIT_STOPPED
+powershell -NoProfile -Command "if ((Get-Service -Name NlaSvc -ErrorAction SilentlyContinue).Status -eq 'Stopped') { exit 0 } else { exit 1 }"
+if !errorlevel! EQU 0 goto :STOPPED_OK
+set /a WAIT+=1
+if !WAIT! GEQ 15 goto :STOP_FAILED
+timeout /t 1 /nobreak >nul
+goto :WAIT_STOPPED
+
+:STOP_FAILED
+echo [ERROR] NlaSvc did not stop, so no restart took place.
+echo [ERROR] Nothing was reloaded. Check the service in services.msc.
+call :RestartDependents
+goto :FAIL
+
+:STOPPED_OK
+echo [SUCCESS] NlaSvc stopped.
+
+:START_SERVICE
 echo [INFO] Starting NlaSvc...
 net start NlaSvc
 set "START_EXIT=!errorlevel!"
-sc query NlaSvc | find "RUNNING" >nul 2>&1
-if !errorlevel! NEQ 0 (
-    echo [ERROR] NlaSvc is not running after the restart attempt ^(net start exit code %START_EXIT%^).
-    echo [ERROR] Start it manually from services.msc, then start its dependent services.
-    goto :FAIL
-)
+set /a WAIT=0
+:WAIT_RUNNING
+powershell -NoProfile -Command "if ((Get-Service -Name NlaSvc -ErrorAction SilentlyContinue).Status -eq 'Running') { exit 0 } else { exit 1 }"
+if !errorlevel! EQU 0 goto :RUNNING_OK
+set /a WAIT+=1
+if !WAIT! GEQ 15 goto :START_FAILED
+timeout /t 1 /nobreak >nul
+goto :WAIT_RUNNING
+
+:START_FAILED
+echo [ERROR] NlaSvc is not running after the restart attempt ^(net start exit code %START_EXIT%^).
+echo [ERROR] Start it manually from services.msc, then start its dependent services.
+goto :FAIL
+
+:RUNNING_OK
 echo [SUCCESS] NlaSvc is running.
 
 echo [INFO] Restarting the dependent services that were running before...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$failed=0; if (Test-Path -LiteralPath $env:DEP_FILE) { foreach ($name in [System.IO.File]::ReadAllLines($env:DEP_FILE)) { if ([string]::IsNullOrWhiteSpace($name)) { continue }; try { Start-Service -Name $name -ErrorAction Stop; Write-Host ('[SUCCESS] Dependent service restarted: ' + $name) } catch { Write-Host ('[ERROR] Could not restart dependent service: ' + $name); $failed++ } }; Remove-Item -LiteralPath $env:DEP_FILE -Force -ErrorAction SilentlyContinue }; if ($failed -gt 0) { exit 1 } else { exit 0 }"
+call :RestartDependents
 if !errorlevel! NEQ 0 (
     echo [WARN] NlaSvc restarted, but one or more dependent services did not.
     echo [WARN] Start them manually from services.msc.
     goto :FAIL
 )
+del "%DEP_FILE%" >nul 2>&1
 
-echo [SUCCESS] NlaSvc and its previously running dependents have been restarted.
+echo [SUCCESS] NlaSvc restart verified ^(stopped, then running^) and its
+echo [SUCCESS] previously running dependents have been restarted.
 timeout /t 5
 exit /b 0
 
 :FAIL
+if exist "%DEP_FILE%" (
+    echo [INFO] Dependent services recorded before the restart attempt:
+    type "%DEP_FILE%"
+    del "%DEP_FILE%" >nul 2>&1
+)
 echo.
 pause
 exit /b 1
+
+:: --- Subroutines ---
+
+:RestartDependents
+:: Starts every recorded dependent, retrying in passes so a service
+:: whose own dependency starts later in the list still gets started.
+:: Returns 0 only if every recorded service is running at the end.
+powershell -NoProfile -Command "$pending=@(); if (Test-Path -LiteralPath $env:DEP_FILE) { $pending=@([System.IO.File]::ReadAllLines($env:DEP_FILE) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) }; for ($pass=1; $pass -le 3 -and $pending.Count -gt 0; $pass++) { $still=@(); foreach ($name in $pending) { try { Start-Service -Name $name -ErrorAction Stop; if ((Get-Service -Name $name).Status -eq 'Running') { Write-Host ('[SUCCESS] Dependent service restarted: ' + $name) } else { $still += $name } } catch { $still += $name } }; $pending=$still }; foreach ($name in $pending) { Write-Host ('[ERROR] Could not restart dependent service: ' + $name) }; if ($pending.Count -gt 0) { exit 1 } else { exit 0 }"
+exit /b !errorlevel!

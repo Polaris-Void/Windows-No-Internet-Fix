@@ -18,23 +18,25 @@ Windows decides “connected, no internet” by actively probing a Microsoft end
 
 ---
 
+**Download (V6):** [release page](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/tag/V6) · [Disable.Internet.Probing.reg](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Disable.Internet.Probing.reg) · [Enable.Internet.Probing.reg](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Enable.Internet.Probing.reg) · [Restart.Network.Service.bat](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Restart.Network.Service.bat) · [Windows-No-Internet-Fix.zip](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Windows-No-Internet-Fix.zip)
+
 ## Features
 
 - **Disable Internet Probing.reg** — sets `EnableActiveProbing = 0` under `HKLM\SYSTEM\CurrentControlSet\Services\NlaSvc\Parameters\Internet`
-- **Enable Internet Probing.reg** — sets it back to `1`, the Windows default
-- **Restart Network Service.bat** — self-elevates via UAC, records which dependent services are running, stops `NlaSvc` with dependents (`/y`), starts it again and restarts those recorded dependents; every step is checked and failures are reported instead of hidden (cancelling UAC changes nothing)
-- No reboot needed; the tray icon refreshes within seconds
+- **Enable Internet Probing.reg** — sets it back to `1` — functionally the Windows default, though stock Windows simply has no such value
+- **Restart Network Service.bat** — self-elevates via UAC (no prompt if already administrator), asks for confirmation, records which dependent services are running (including indirect dependents), stops `NlaSvc` with dependents (`/y`), verifies it really stopped before starting it again, and restarts those recorded dependents; every step is checked and failures are reported instead of hidden (cancelling UAC or the confirmation changes nothing)
+- No reboot needed; the tray icon usually refreshes shortly after the restart, though that is not guaranteed
 
 ## Requirements
 
-Windows 10/11. The `.reg` files write to HKLM, so Registry Editor will ask for administrator confirmation; the `.bat` requests UAC itself.
+Windows 10/11. The `.reg` files write to HKLM, so Registry Editor may ask for administrator confirmation or fail with access denied for a standard user — in that case run Registry Editor as administrator and import the file from there; the `.bat` requests UAC itself.
 
 ## Usage
 
 1. Open the `Windows-No-Internet-Fix` folder.
 2. Double-click **`Disable Internet Probing.reg`** and confirm the Registry Editor prompts. (Use **Enable** to go back to the Windows default.)
 3. Double-click **`Restart Network Service.bat`** and approve UAC — `NlaSvc` restarts and the network icon re-evaluates.
-4. Check the tray icon; if your connection was actually fine, the globe should clear.
+4. Check the tray icon; if your connection was actually fine, the globe usually clears. If it does not, disabling probing alone does not fix every icon state (and never fixes a real outage).
 
 ## What it changes
 
@@ -61,7 +63,7 @@ If the globe lies while browsing works: Disable + Restart. To return to stock Wi
 No — restarting `NlaSvc` is the point of the batch file.
 
 **Will Windows Update undo this?**
-Feature updates may reset the value to the default `1`; re-apply the Disable file if the globe returns.
+Feature updates may reset or remove the value (back to the stock default); re-apply the Disable file if the globe returns.
 
 ## License
 

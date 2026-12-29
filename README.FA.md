@@ -22,25 +22,27 @@
 
 ---
 
+**دانلود (V6):** [صفحهٔ ریلیز](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/tag/V6) · [Disable.Internet.Probing.reg](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Disable.Internet.Probing.reg) · [Enable.Internet.Probing.reg](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Enable.Internet.Probing.reg) · [Restart.Network.Service.bat](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Restart.Network.Service.bat) · [Windows-No-Internet-Fix.zip](https://github.com/Polaris-Void/Windows-No-Internet-Fix/releases/download/V6/Windows-No-Internet-Fix.zip)
+
 <a name="features-fa"></a>
 ## ویژگی‌ها
 
 - **Disable Internet Probing.reg** — مقدار `EnableActiveProbing = 0` در `HKLM\SYSTEM\CurrentControlSet\Services\NlaSvc\Parameters\Internet`
-- **Enable Internet Probing.reg** — برگرداندن به `1`، پیش‌فرض ویندوز
-- **Restart Network Service.bat** — خودش UAC می‌گیرد، سرویس‌های وابستهٔ در حال اجرا را ثبت می‌کند، `NlaSvc` را با وابسته‌هایش (`/y`) متوقف و دوباره شروع می‌کند و همان وابسته‌های ثبت‌شده را دوباره راه می‌اندازد؛ هر مرحله بررسی می‌شود و شکست‌ها به‌جای پنهان‌شدن گزارش می‌شوند (لغو UAC یعنی هیچ چیز تغییر نمی‌کند)
-- بدون ری‌استارت سیستم؛ آیکن سینی ظرف چند ثانیه تازه می‌شود
+- **Enable Internet Probing.reg** — برگرداندن به `1` — از نظر عملکرد همان پیش‌فرض ویندوز است، هرچند ویندوز خام اصلاً چنین مقداری ندارد
+- **Restart Network Service.bat** — خودش UAC می‌گیرد (اگر از قبل مدیر باشید پرامپتی نیست)، تأیید می‌خواهد، سرویس‌های وابستهٔ در حال اجرا را ثبت می‌کند (شامل وابسته‌های غیرمستقیم)، `NlaSvc` را با وابسته‌هایش (`/y`) متوقف می‌کند، قبل از شروع دوباره راستی‌آزمایی می‌کند که واقعاً متوقف شده، و همان وابسته‌های ثبت‌شده را دوباره راه می‌اندازد؛ هر مرحله بررسی می‌شود و شکست‌ها به‌جای پنهان‌شدن گزارش می‌شوند (لغو UAC یا تأیید یعنی هیچ چیز تغییر نمی‌کند)
+- بدون ری‌استارت سیستم؛ آیکن سینی معمولاً کمی بعد از ری‌استارت تازه می‌شود، هرچند تضمینی نیست
 
 <a name="requirements-fa"></a>
 ## نیازمندی‌ها
 
-ویندوز ۱۰/۱۱. فایل‌های `.reg` در HKLM می‌نویسند، پس ویرایشگر رجیستری تأیید مدیر می‌خواهد؛ فایل `.bat` خودش UAC درخواست می‌کند.
+ویندوز ۱۰/۱۱. فایل‌های `.reg` در HKLM می‌نویسند، پس ویرایشگر رجیستری ممکن است تأیید مدیر بخواهد یا برای کاربر استاندارد خطای دسترسی بدهد — در آن صورت ویرایشگر رجیستری را به‌عنوان مدیر اجرا و فایل را از آنجا وارد کنید؛ فایل `.bat` خودش UAC درخواست می‌کند.
 
 ## استفاده
 
 1. پوشهٔ `Windows-No-Internet-Fix` را باز کنید.
 2. روی **`Disable Internet Probing.reg`** دابل‌کلیک و پیام‌های ویرایشگر رجیستری را تأیید کنید. (برای برگشت به پیش‌فرض ویندوز فایل **Enable** را بزنید.)
 3. روی **`Restart Network Service.bat`** دابل‌کلیک و UAC را تأیید کنید — `NlaSvc` ری‌استارت و آیکن شبکه دوباره ارزیابی می‌شود.
-4. آیکن سینی را بررسی کنید؛ اگر اتصال واقعاً سالم بود، گلوب باید برود.
+4. آیکن سینی را بررسی کنید؛ اگر اتصال واقعاً سالم بود، گلوب معمولاً می‌رود. اگر نرفت، خاموش‌کردن کاوش به‌تنهایی همهٔ حالت‌های آیکن را درست نمی‌کند (و قطعی واقعی را هرگز درست نمی‌کند).
 
 ## چه چیزی تغییر می‌کند؟
 
@@ -68,7 +70,7 @@
 نه — ری‌استارت `NlaSvc` دقیقاً کار همان فایل بچ است.
 
 **ویندوز آپدیت این را برمی‌گرداند؟**
-آپدیت‌های قابلیتی ممکن است مقدار را به پیش‌فرض `1` برگردانند؛ اگر گلوب برگشت فایل Disable را دوباره بزنید.
+آپدیت‌های قابلیتی ممکن است مقدار را بازنشانی یا حذف کنند (برگشت به پیش‌فرض خام)؛ اگر گلوب برگشت فایل Disable را دوباره بزنید.
 
 <a name="license-fa"></a>
 ## مجوز
