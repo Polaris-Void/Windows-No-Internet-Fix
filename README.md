@@ -22,7 +22,7 @@ Windows decides “connected, no internet” by actively probing a Microsoft end
 
 - **Disable Internet Probing.reg** — sets `EnableActiveProbing = 0` under `HKLM\SYSTEM\CurrentControlSet\Services\NlaSvc\Parameters\Internet`
 - **Enable Internet Probing.reg** — sets it back to `1`, the Windows default
-- **Restart Network Service.bat** — self-elevates via UAC, stops `NlaSvc` with dependents (`/y`) and starts it again
+- **Restart Network Service.bat** — self-elevates via UAC, records which dependent services are running, stops `NlaSvc` with dependents (`/y`), starts it again and restarts those recorded dependents; every step is checked and failures are reported instead of hidden (cancelling UAC changes nothing)
 - No reboot needed; the tray icon refreshes within seconds
 
 ## Requirements
@@ -42,14 +42,14 @@ Windows 10/11. The `.reg` files write to HKLM, so Registry Editor will ask for a
 <thead><tr><th align="left">Change</th><th align="left">Where</th><th align="left">Undo</th></tr></thead>
 <tbody>
 <tr><td align="left">`EnableActiveProbing` set to 0 or 1</td><td align="left">HKLM `...\NlaSvc\Parameters\Internet`</td><td align="left">Run the opposite `.reg` file</td></tr>
-<tr><td align="left">`NlaSvc` stopped (with dependent services) and started</td><td align="left">Windows services</td><td align="left">Nothing to undo — it returns to running; dependents restart with it or on demand</td></tr>
+<tr><td align="left">`NlaSvc` stopped (with dependent services) and started; previously running dependents restarted</td><td align="left">Windows services</td><td align="left">Nothing to undo — `NlaSvc` and the dependents that were running return to running; any that fail to restart are named in the script output</td></tr>
 </tbody></table>
 
 
 ## Safety
 
 - ⚠️ Disabling probing does not fix a real outage — it stops Windows from *testing*, so the icon may claim “connected” even when you are not. Some apps (Office, Store, VPN clients) use NCSI status and may behave oddly either way.
-- ⚠️ Restarting `NlaSvc` with `/y` also stops dependent services momentarily; expect a brief network hiccup, and do it when no critical transfer is running.
+- ⚠️ Restarting `NlaSvc` with `/y` also stops dependent services momentarily; expect a brief network hiccup, and do it when no critical transfer is running. The script records the running dependents first and restarts them afterwards; if one cannot be restarted it is reported by name so you can start it from `services.msc`.
 - These are plain-text `.reg` files — open them in Notepad first if you want to see exactly the one value each writes.
 
 ## FAQ
