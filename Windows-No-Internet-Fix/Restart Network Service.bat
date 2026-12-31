@@ -10,14 +10,16 @@ title Restart Network Location Awareness Service
 :: in the folder path cannot break or alter the command. The
 :: "elevated" argument marks the relaunched copy: if it still has no
 :: admin rights, it reports that instead of requesting UAC forever.
-net session >nul 2>&1
+:: The admin test uses WindowsPrincipal, not "net session", so a
+:: disabled Server service cannot block an already-elevated copy.
+powershell -NoProfile -Command "if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 } else { exit 1 }" >nul 2>&1
 if not errorlevel 1 goto :ADMIN_OK
 if "%~1"=="elevated" goto :ELEVATION_FAILED
 if "%~1"=="admin" goto :ELEVATION_FAILED
 echo [INFO] Requesting Administrator privileges...
 set "POLARIS_SELF=%~f0"
 :: Wait for the elevated copy and propagate its exit code, so a
-:: caller checking this process sees the real result (0/1/2/3),
+:: caller checking this process sees the real result (0/1/2),
 :: not an unconditional 0. Exit 1223 is a private sentinel for
 :: "UAC was cancelled/failed" (mapped back to 1 below), so it is
 :: not confused with the elevated copy itself exiting 1.
@@ -51,17 +53,17 @@ echo.
 choice /C YN /N /M "Restart NlaSvc now? [Y/N] "
 if !errorlevel! NEQ 1 (
     echo [INFO] Cancelled. Nothing was changed.
-    timeout /t 5
+    timeout /t 5 2>nul
     exit /b 2
 )
 echo.
 
 :: Random temporary file name (not a fixed, predictable path).
 set "DEP_FILE=!SavedTEMP!\NlaSvc-Dependents-!RANDOM!!RANDOM!.txt"
-echo [INFO] Recording running services that depend on NlaSvc...
-:: Records every running (or starting) dependent, including indirect
+echo [INFO] Recording running or paused services that depend on NlaSvc...
+:: Records every running, starting, paused or resuming dependent, including indirect
 :: ones (services depending on a dependent), in dependency order.
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; try { $root=Get-Service -Name NlaSvc; $seen=@{}; $list=New-Object System.Collections.Generic.List[string]; $queue=New-Object System.Collections.Queue; $queue.Enqueue($root); while ($queue.Count -gt 0) { $cur=$queue.Dequeue(); foreach ($dep in @($cur.DependentServices)) { if (-not $seen.ContainsKey($dep.Name)) { $seen[$dep.Name]=$true; if ($dep.Status -eq 'Running' -or $dep.Status -eq 'StartPending') { $list.Add($dep.Name) }; $queue.Enqueue($dep) } } }; [System.IO.File]::WriteAllLines($env:DEP_FILE, [string[]]$list); if ($list.Count -gt 0) { Write-Host ('[INFO] Running dependents recorded: ' + ($list -join ', ')) } else { Write-Host '[INFO] No running dependent services.' } } catch { Write-Host ('[ERROR] ' + $_.Exception.Message); exit 1 }"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; try { $root=Get-Service -Name NlaSvc; $seen=@{}; $list=New-Object System.Collections.Generic.List[string]; $queue=New-Object System.Collections.Queue; $queue.Enqueue($root); while ($queue.Count -gt 0) { $cur=$queue.Dequeue(); foreach ($dep in @($cur.DependentServices)) { if (-not $seen.ContainsKey($dep.Name)) { $seen[$dep.Name]=$true; if ($dep.Status -eq 'Running' -or $dep.Status -eq 'StartPending' -or $dep.Status -eq 'Paused' -or $dep.Status -eq 'ContinuePending') { $list.Add($dep.Name) }; $queue.Enqueue($dep) } } }; [System.IO.File]::WriteAllLines($env:DEP_FILE, [string[]]$list); if ($list.Count -gt 0) { Write-Host ('[INFO] Running/paused dependents recorded: ' + ($list -join ', ')) } else { Write-Host '[INFO] No running or paused dependent services.' } } catch { Write-Host ('[ERROR] ' + $_.Exception.Message); exit 1 }"
 if !errorlevel! NEQ 0 (
     echo [ERROR] Could not record dependent services, so nothing was stopped.
     echo [ERROR] Restart NlaSvc manually from services.msc if needed.
@@ -92,7 +94,7 @@ powershell -NoProfile -Command "if ((Get-Service -Name NlaSvc -ErrorAction Silen
 if !errorlevel! EQU 0 goto :STOPPED_OK
 set /a WAIT+=1
 if !WAIT! GEQ 15 goto :STOP_FAILED
-timeout /t 1 /nobreak >nul
+timeout /t 1 /nobreak >nul 2>&1
 goto :WAIT_STOPPED
 
 :STOP_FAILED
@@ -114,7 +116,7 @@ powershell -NoProfile -Command "if ((Get-Service -Name NlaSvc -ErrorAction Silen
 if !errorlevel! EQU 0 goto :RUNNING_OK
 set /a WAIT+=1
 if !WAIT! GEQ 15 goto :START_FAILED
-timeout /t 1 /nobreak >nul
+timeout /t 1 /nobreak >nul 2>&1
 goto :WAIT_RUNNING
 
 :START_FAILED
@@ -128,30 +130,30 @@ goto :FAIL
 :RUNNING_OK
 echo [SUCCESS] NlaSvc is running.
 
-echo [INFO] Restarting the dependent services that were running before...
+echo [INFO] Restarting the dependent services that were running or paused before...
 call :RestartDependents
 if !errorlevel! NEQ 0 (
     echo [WARN] NlaSvc restarted, but one or more dependent services did not.
     echo [WARN] Start them manually from services.msc.
     goto :FAIL
 )
-del "%DEP_FILE%" >nul 2>&1
+del "!DEP_FILE!" >nul 2>&1
 
 if "%WAS_STOPPED%"=="1" (
     echo [SUCCESS] NlaSvc was already stopped and has been started; its
-    echo [SUCCESS] previously running dependents have been restarted.
+    echo [SUCCESS] previously running or paused dependents have been restarted.
 ) else (
     echo [SUCCESS] NlaSvc restart verified ^(stopped, then running^) and its
-    echo [SUCCESS] previously running dependents have been restarted.
+    echo [SUCCESS] previously running or paused dependents have been restarted.
 )
-timeout /t 5
+timeout /t 5 2>nul
 exit /b 0
 
 :FAIL
-if exist "%DEP_FILE%" (
+if exist "!DEP_FILE!" (
     echo [INFO] Dependent services recorded before the restart attempt:
-    type "%DEP_FILE%"
-    del "%DEP_FILE%" >nul 2>&1
+    type "!DEP_FILE!"
+    del "!DEP_FILE!" >nul 2>&1
 )
 echo.
 pause
