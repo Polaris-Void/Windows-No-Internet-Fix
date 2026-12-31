@@ -24,7 +24,8 @@ Windows decides “connected, no internet” by actively probing a Microsoft end
 
 - **Disable Internet Probing.reg** — sets `EnableActiveProbing = 0` under `HKLM\SYSTEM\CurrentControlSet\Services\NlaSvc\Parameters\Internet`
 - **Enable Internet Probing.reg** — sets it back to `1` — functionally the Windows default, though stock Windows simply has no such value
-- **Restart Network Service.bat** — self-elevates via UAC (no prompt if already administrator; the first process waits for the elevated copy and exits with the same code), asks for confirmation, records which dependent services are running (including indirect dependents), stops `NlaSvc` with dependents (`/y`), verifies it really stopped before starting it again, and restarts those recorded dependents; if `NlaSvc` was already stopped it is simply started and the final message says so, and if starting it fails, starting the recorded dependents is still attempted and any that fail are named. Every step is checked and failures are reported instead of hidden (cancelling UAC or the confirmation changes nothing)
+- **Restart Network Service.bat** — self-elevates via UAC (no prompt if already administrator; the first process waits for the elevated copy and exits with the same code), asks for confirmation, records which dependent services are running or paused (including indirect dependents; a paused dependent is restarted to running, since stopping `NlaSvc` stops it anyway), stops `NlaSvc` with dependents (`/y`), verifies it really stopped before starting it again, and restarts those recorded dependents; if `NlaSvc` was already stopped it is simply started and the final message says so, and if starting it fails, starting the recorded dependents is still attempted and any that fail are named. Every step is checked and failures are reported instead of hidden (cancelling UAC or the confirmation changes nothing)
+- Exit codes: `0` restarted and verified, `1` error (including cancelled/failed UAC), `2` cancelled at the confirmation; the first process exits with the elevated copy's code. The administrator test does not depend on the Server service
 - No reboot needed; the tray icon usually refreshes shortly after the restart, though that is not guaranteed
 
 ## Requirements
@@ -44,7 +45,7 @@ Windows 10/11. The `.reg` files write to HKLM, so Registry Editor may ask for ad
 <thead><tr><th align="left">Change</th><th align="left">Where</th><th align="left">Undo</th></tr></thead>
 <tbody>
 <tr><td align="left">`EnableActiveProbing` set to 0 or 1</td><td align="left">HKLM `...\NlaSvc\Parameters\Internet`</td><td align="left">Run the opposite `.reg` file</td></tr>
-<tr><td align="left">`NlaSvc` stopped (with dependent services) and started; previously running dependents restarted</td><td align="left">Windows services</td><td align="left">Nothing to undo — `NlaSvc` and the dependents that were running return to running; any that fail to restart are named in the script output</td></tr>
+<tr><td align="left">`NlaSvc` stopped (with dependent services) and started; previously running or paused dependents restarted</td><td align="left">Windows services</td><td align="left">Nothing to undo — `NlaSvc` and the dependents that were running return to running; any that fail to restart are named in the script output</td></tr>
 </tbody></table>
 
 
